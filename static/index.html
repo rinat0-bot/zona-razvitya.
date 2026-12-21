@@ -1,30 +1,140 @@
-
 <!doctype html>
 <html lang="ru">
 <head>
-<meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Зона развития — ИИ-тренажёр</title>
-<link rel="stylesheet" href="/static/style.css">
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <meta name="theme-color" content="#101f33">
+  <title>Зона развития — педагогический тренажёр</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Manrope:wght@400;500;600;700;800&family=Literata:wght@500;600;700&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="/static/style.css?v=2">
 </head>
 <body>
-<header class="top"><div class="brand"><span class="mark">ЗР</span><div><b>Зона развития</b><small>Педагогический ИИ-тренажёр</small></div></div><span class="tag">Пилотная версия</span></header>
-<main>
-<section id="home" class="panel">
-<div class="eyebrow">ТРЕНАЖЁР ДЛЯ БУДУЩИХ УЧИТЕЛЕЙ</div>
-<h1>Научитесь сопровождать,<br>а не решать за ученика.</h1>
-<p class="lead">Практикуйте педагогический диалог с виртуальными учениками 7–9 классов. Формулируйте реплики самостоятельно, подбирайте помощь и анализируйте свои действия.</p>
-<div class="controls"><label>Учебная ситуация<select id="scenario"></select></label><button id="start">Начать тренировку</button></div>
-<div class="note">В этой версии доступны два демонстрационных сценария. Сценарий по литературе пока не привязан к конкретному произведению.</div>
-</section>
-<section id="training" class="panel hidden">
-<div class="session-head"><div><div class="eyebrow" id="meta"></div><h2 id="title"></h2></div><button class="secondary" id="finish">Завершить и оценить</button></div>
-<div class="task" id="task"></div>
-<div id="chat" class="chat"></div>
-<form id="replyForm"><textarea id="reply" maxlength="2000" placeholder="Введите свою реплику ученику..." required></textarea><button id="send">Отправить реплику</button></form>
-<div class="note">Пишите естественно, как учитель. Виртуальный ученик учитывает историю разговора, но его ответы генерируются ИИ и могут быть неточными.</div>
-</section>
-<section id="report" class="panel hidden"><div class="eyebrow">АНАЛИЗ ПЕДАГОГИЧЕСКОГО ДИАЛОГА</div><h2>Результаты тренировки</h2><div id="reportBody"></div><button class="secondary" id="again">Вернуться к сценариям</button></section>
-</main>
-<footer>Авторский учебный прототип · Зона развития</footer>
-<script src="/static/app.js"></script>
-</body></html>
+  <div class="app-shell">
+    <aside class="sidebar" id="sidebar">
+      <a class="brand" href="#" data-view="home" aria-label="Зона развития — главная">
+        <span class="brand-mark">ЗР</span>
+        <span class="brand-copy"><b>Зона развития</b><small>Педагогическая лаборатория</small></span>
+      </a>
+      <div class="side-caption">РАБОЧЕЕ ПРОСТРАНСТВО</div>
+      <nav class="nav" aria-label="Основная навигация">
+        <button class="nav-item active" data-view="home"><span class="nav-icon">⌂</span>Обзор</button>
+        <button class="nav-item" data-view="training"><span class="nav-icon">◉</span>Диалог с учеником</button>
+        <button class="nav-item" data-view="practice"><span class="nav-icon">▤</span>Практикум</button>
+        <button class="nav-item" data-view="strategies"><span class="nav-icon">✳</span>Речевые стратегии</button>
+        <button class="nav-item" data-view="results"><span class="nav-icon">▥</span>Мои результаты</button>
+      </nav>
+      <div class="sidebar-bottom">
+        <div class="side-tip"><span class="tip-mark">i</span><div><b>Принцип тренажёра</b><p>Не сообщать ответ вместо ученика, а помогать ему самостоятельно прийти к нему.</p></div></div>
+        <div class="sidebar-foot">Авторский учебный прототип<br>Версия 2.0</div>
+      </div>
+    </aside>
+
+    <main class="main-area">
+      <header class="topbar">
+        <button class="mobile-menu" id="menuToggle" aria-label="Открыть меню">☰</button>
+        <div class="breadcrumbs"><span>Педагогическая лаборатория</span><i>/</i><b id="crumb">Обзор</b></div>
+        <div class="top-actions"><span class="status-dot"></span><span>Учебный режим</span></div>
+      </header>
+
+      <section class="view active-view" id="view-home">
+        <div class="welcome-grid">
+          <div class="welcome-copy">
+            <div class="eyebrow"><span class="eyebrow-line"></span>ТРЕНАЖЁР ДЛЯ БУДУЩИХ УЧИТЕЛЕЙ</div>
+            <h1>Помогайте ученику<br><em>думать самостоятельно.</em></h1>
+            <p class="hero-text">Тренируйте педагогический диалог, учитесь распознавать затруднения и подбирать помощь, которая развивает самостоятельность, а не заменяет её.</p>
+            <div class="hero-actions">
+              <button class="btn btn-primary" data-view="training">Начать тренировку <span>↗</span></button>
+              <button class="btn btn-quiet" data-view="practice">Открыть практикум</button>
+            </div>
+            <div class="hero-note"><span class="mini-check">✓</span> Русский язык и литература · 7–9 классы</div>
+          </div>
+          <div class="hero-art" aria-label="Схема педагогического сопровождения">
+            <div class="art-orbit orbit-one"></div><div class="art-orbit orbit-two"></div>
+            <div class="art-core"><span>ЗР</span><small>зона<br>развития</small></div>
+            <div class="art-node node-a"><b>01</b><span>Услышать</span></div>
+            <div class="art-node node-b"><b>02</b><span>Поддержать</span></div>
+            <div class="art-node node-c"><b>03</b><span>Передать инициативу</span></div>
+            <div class="art-label">ПЕДАГОГИЧЕСКИЙ ДИАЛОГ</div>
+          </div>
+        </div>
+
+        <div class="section-heading"><div><div class="eyebrow">ВАШ МАРШРУТ</div><h2>Рабочие модули</h2></div><span class="muted">Выберите формат занятия</span></div>
+        <div class="module-grid">
+          <button class="module-card module-featured" data-view="training">
+            <span class="module-top"><span class="module-icon">◉</span><span class="module-arrow">↗</span></span>
+            <span class="module-title">Диалог с учеником</span>
+            <span class="module-desc">Проведите беседу с виртуальным школьником и получите анализ своих педагогических действий.</span>
+            <span class="module-meta">ИИ-СИМУЛЯЦИЯ <i>·</i> 2 ПРЕДМЕТА</span>
+          </button>
+          <button class="module-card" data-view="practice">
+            <span class="module-top"><span class="module-icon lilac">▤</span><span class="module-arrow">↗</span></span>
+            <span class="module-title">Практикум</span>
+            <span class="module-desc">Разберите педагогические ситуации и выберите наиболее продуктивную стратегию помощи.</span>
+            <span class="module-meta">СИТУАЦИОННЫЕ ЗАДАНИЯ</span>
+          </button>
+          <button class="module-card" data-view="strategies">
+            <span class="module-top"><span class="module-icon amber">✳</span><span class="module-arrow">↗</span></span>
+            <span class="module-title">Речевые стратегии</span>
+            <span class="module-desc">Изучите примеры вопросов, подсказок и формулировок для поддержки самостоятельности.</span>
+            <span class="module-meta">МЕТОДИЧЕСКАЯ ПАМЯТКА</span>
+          </button>
+        </div>
+
+        <div class="bottom-grid">
+          <div class="progress-card">
+            <div class="card-heading"><div><div class="eyebrow">ЛИЧНАЯ ДИНАМИКА</div><h3>Ваши тренировки</h3></div><button class="text-button" data-view="results">Все результаты ↗</button></div>
+            <div class="stats-row"><div><strong id="homeSessions">0</strong><span>завершено диалогов</span></div><div><strong id="homeAverage">—</strong><span>средний балл</span></div><div><strong id="homeCases">0</strong><span>решено ситуаций</span></div></div>
+            <div class="progress-track"><span id="homeProgress"></span></div>
+            <p class="muted tiny" id="homeProgressText">Начните первую тренировку, чтобы увидеть динамику.</p>
+          </div>
+          <div class="principle-card"><div class="principle-symbol">“</div><div class="eyebrow">ОСНОВНАЯ ИДЕЯ</div><h3>Помощь должна вести к самостоятельности.</h3><p>Хороший педагог не торопится закрыть вопрос готовым ответом. Он помогает ученику увидеть следующий шаг.</p></div>
+        </div>
+      </section>
+
+      <section class="view" id="view-training">
+        <div class="page-intro"><div class="eyebrow">МОДУЛЬ 01 · ИИ-СИМУЛЯЦИЯ</div><h1>Диалог с учеником</h1><p>Выберите ситуацию, выслушайте затруднение и постройте педагогический диалог. В конце система проанализирует ход беседы.</p></div>
+        <div id="scenarioPicker" class="training-layout">
+          <div class="scenario-main">
+            <div class="panel-heading"><div><div class="eyebrow">ВЫБОР СИТУАЦИИ</div><h2>С чего начнём?</h2></div><span class="soft-count" id="scenarioCount">2 сценария</span></div>
+            <div class="filter-row"><button class="filter-chip selected" data-filter="Все">Все предметы</button><button class="filter-chip" data-filter="Русский язык">Русский язык</button><button class="filter-chip" data-filter="Литература">Литература</button></div>
+            <div id="scenarioList" class="scenario-list"></div>
+          </div>
+          <aside class="side-panel"><div class="side-panel-icon">◎</div><div class="eyebrow">КАК ПРОХОДИТ ТРЕНИРОВКА</div><ol class="steps"><li><b>Выберите сценарий</b><span>Познакомьтесь с учебной задачей и затруднением ученика.</span></li><li><b>Постройте диалог</b><span>Задавайте вопросы, уточняйте и подбирайте поддержку.</span></li><li><b>Получите анализ</b><span>Изучите оценку по пяти педагогическим критериям.</span></li></ol><div class="caution">Ответы виртуального ученика генерируются ИИ и могут быть неточными. Используйте их как материал для тренировки, а не как эталон.</div></aside>
+        </div>
+        <section id="trainingRoom" class="training-room hidden">
+          <div class="room-top"><button class="back-link" id="backToScenarios">← Все сценарии</button><span class="live-label"><i></i> ТРЕНИРОВКА</span></div>
+          <div class="room-title"><div><div class="eyebrow" id="meta"></div><h2 id="title"></h2></div><button class="btn btn-primary" id="finish">Завершить и оценить <span>↗</span></button></div>
+          <div class="task-banner"><span class="task-icon">◎</span><div><b>Учебная задача</b><p id="task"></p></div></div>
+          <div class="dialogue-label"><span>ХОД ДИАЛОГА</span><span id="turnCount">0 реплик</span></div>
+          <div id="chat" class="chat" aria-live="polite"></div>
+          <form id="replyForm" class="reply-form"><textarea id="reply" maxlength="2000" placeholder="Напишите реплику учителя… Например: «Что именно вызывает у тебя затруднение?»" required></textarea><div class="reply-bottom"><span class="muted tiny">Enter — отправить · Shift + Enter — новая строка</span><button class="btn btn-primary" id="send" type="submit">Отправить <span>↗</span></button></div></form>
+          <div class="waiting hidden" id="waiting"><span class="loader"></span><span>Ученик формулирует ответ. Это может занять некоторое время…</span></div>
+        </section>
+        <section id="report" class="panel report-panel hidden"><div class="eyebrow">АНАЛИЗ ПЕДАГОГИЧЕСКОГО ДИАЛОГА</div><h2>Результаты тренировки</h2><div id="reportBody"></div><div class="report-actions"><button class="btn btn-primary" id="again">К списку сценариев</button><button class="btn btn-quiet" id="newFromReport">На главную</button></div></section>
+      </section>
+
+      <section class="view" id="view-practice">
+        <div class="page-intro"><div class="eyebrow">МОДУЛЬ 02 · САМОСТОЯТЕЛЬНАЯ РАБОТА</div><h1>Практикум</h1><p>Решайте педагогические кейсы без подсказок ИИ. Выберите действие, оцените его последствия и познакомьтесь с методическим разбором.</p></div>
+        <div class="practice-layout"><div class="practice-list" id="practiceList"></div><aside class="practice-aside"><div class="eyebrow">ЧТО ТРЕНИРУЕМ</div><h3>Педагогическое решение — это не готовая фраза.</h3><p>Важно определить источник затруднения, выбрать степень поддержки и сохранить за учеником активную роль.</p><div class="aside-divider"></div><div class="practice-score"><b id="practiceSolved">0</b><span>из 5 ситуаций решено</span></div><div class="progress-track"><span id="practiceProgress"></span></div></aside></div>
+      </section>
+
+      <section class="view" id="view-strategies">
+        <div class="page-intro"><div class="eyebrow">МОДУЛЬ 03 · МЕТОДИЧЕСКАЯ ПАМЯТКА</div><h1>Речевые стратегии</h1><p>Набор речевых приёмов, которые помогают выяснить причину ошибки, поддержать рассуждение и постепенно передать инициативу ученику.</p></div>
+        <div class="strategy-grid" id="strategyGrid"></div>
+        <div class="strategy-bottom"><div class="eyebrow">ПРОВЕРЬТЕ СЕБЯ</div><h2>Перед тем как дать подсказку, спросите себя:</h2><div class="self-check"><span>01</span> Я понял, в чём именно затруднение ученика?</div><div class="self-check"><span>02</span> Моя реплика помогает думать или сообщает готовый ответ?</div><div class="self-check"><span>03</span> Сможет ли ученик выполнить следующий шаг самостоятельно?</div></div>
+      </section>
+
+      <section class="view" id="view-results">
+        <div class="page-intro"><div class="eyebrow">ЛИЧНЫЙ ПРОФИЛЬ</div><h1>Мои результаты</h1><p>История тренировок и практических решений, сохранённая в этом браузере.</p></div>
+        <div class="result-overview" id="resultOverview"></div>
+        <div class="history-panel"><div class="panel-heading"><div><div class="eyebrow">ИСТОРИЯ</div><h2>Последние попытки</h2></div><button class="text-button danger-text" id="clearHistory">Очистить историю</button></div><div id="historyList"></div></div>
+        <p class="muted tiny privacy-note">Данные хранятся локально в браузере на этом устройстве. Очистка данных браузера может удалить историю.</p>
+      </section>
+      <footer class="app-footer"><span>ЗОНА РАЗВИТИЯ</span><span>Интерактивная учебная лаборатория · 2026</span></footer>
+    </main>
+  </div>
+  <script src="/static/app.js?v=2"></script>
+</body>
+</html>
