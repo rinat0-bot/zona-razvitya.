@@ -1,0 +1,30 @@
+
+<!doctype html>
+<html lang="ru">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Зона развития — ИИ-тренажёр</title>
+<link rel="stylesheet" href="/static/style.css">
+</head>
+<body>
+<header class="top"><div class="brand"><span class="mark">ЗР</span><div><b>Зона развития</b><small>Педагогический ИИ-тренажёр</small></div></div><span class="tag">Пилотная версия</span></header>
+<main>
+<section id="home" class="panel">
+<div class="eyebrow">ТРЕНАЖЁР ДЛЯ БУДУЩИХ УЧИТЕЛЕЙ</div>
+<h1>Научитесь сопровождать,<br>а не решать за ученика.</h1>
+<p class="lead">Практикуйте педагогический диалог с виртуальными учениками 7–9 классов. Формулируйте реплики самостоятельно, подбирайте помощь и анализируйте свои действия.</p>
+<div class="controls"><label>Учебная ситуация<select id="scenario"></select></label><button id="start">Начать тренировку</button></div>
+<div class="note">В этой версии доступны два демонстрационных сценария. Сценарий по литературе пока не привязан к конкретному произведению.</div>
+</section>
+<section id="training" class="panel hidden">
+<div class="session-head"><div><div class="eyebrow" id="meta"></div><h2 id="title"></h2></div><button class="secondary" id="finish">Завершить и оценить</button></div>
+<div class="task" id="task"></div>
+<div id="chat" class="chat"></div>
+<form id="replyForm"><textarea id="reply" maxlength="2000" placeholder="Введите свою реплику ученику..." required></textarea><button id="send">Отправить реплику</button></form>
+<div class="note">Пишите естественно, как учитель. Виртуальный ученик учитывает историю разговора, но его ответы генерируются ИИ и могут быть неточными.</div>
+</section>
+<section id="report" class="panel hidden"><div class="eyebrow">АНАЛИЗ ПЕДАГОГИЧЕСКОГО ДИАЛОГА</div><h2>Результаты тренировки</h2><div id="reportBody"></div><button class="secondary" id="again">Вернуться к сценариям</button></section>
+</main>
+<footer>Авторский учебный прототип · Зона развития</footer>
+<script src="/static/app.js"></script>
+</body></html>
