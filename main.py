@@ -1,90 +1,40 @@
 
 import os
 import json
+import re
 from pathlib import Path
-from contextlib import asynccontextmanager
 from typing import List
-
-from fastapi import FastAPI, HTTPException, Request
+from fastapi import FastAPI, HTTPException
 from fastapi.staticfiles import StaticFiles
 from fastapi.responses import FileResponse
 from pydantic import BaseModel, Field
-
 from google import genai
 from google.genai import types
 
-
-# =========================
-# НАСТРОЙКИ
-# =========================
+# =====================================================
+# CONFIGURATION
+# =====================================================
 
 BASE_DIR = Path(__file__).resolve().parent
 SCENARIO_FILE = BASE_DIR / "scenarios" / "scenarios.json"
 
 MODEL = os.getenv("GEMINI_MODEL", "gemini-3.8-flash")
+
+FALLBACK_MODELS = [
+    x.strip()
+    for x in os.getenv(
+        "GEMINI_FALLBACK_MODELS",
+        "gemini-3.5-flash,gemini-3.5-flash-lite"
+    ).split(",")
+    if x.strip()
+]
+
 API_KEY = os.getenv("GEMINI_API_KEY")
 
-MAX_HISTORY_CHAT = 12
-MAX_HISTORY_EVALUATE = 24
-
-
-# =========================
-# ЗАГРУЗКА СЦЕНАРИЕВ
-# =========================
+app = FastAPI(title="Зона развития — педагогический ИИ-тренажёр")
 
 with open(SCENARIO_FILE, "r", encoding="utf-8") as f:
     SCENARIOS = json.load(f)
-
-
-# =========================
-# ЖИЗНЕННЫЙ ЦИКЛ GEMINI
-# =========================
-
-@asynccontextmanager
-async def lifespan(app: FastAPI):
-
-    app.state.gemini_client = None
-
-    if API_KEY:
-        app.state.gemini_client = genai.Client(
-            api_key=API_KEY,
-            http_options=types.HttpOptions(
-                timeout=90000,
-                retry_options=types.HttpRetryOptions(
-                    initial_delay=1.0,
-                    attempts=4,
-                    exp_base=2.0,
-                    max_delay=12.0,
-                    jitter=1.0,
-                    http_status_codes=[
-                        408,
-                        429,
-                        500,
-                        502,
-                        503,
-                        504
-                    ]
-                )
-            )
-        )
-
-    yield
-
-    client = app.state.gemini_client
-
-    if client is not None:
-        client.close()
-
-
-app = FastAPI(
-    title="Зона развития — педагогический ИИ-тренажёр",
-    lifespan=lifespan
-)
-
-
-# =========================
-# СТАТИЧЕСКИЕ ФАЙЛЫ
-# =========================
 
 app.mount(
     "/static",
@@ -92,10 +42,12 @@ app.mount(
     name="static"
 )
 
+_client = None
 
-# =========================
-# МОДЕЛИ ДАННЫХ
-# =========================
+
+# =====================================================
+# DATA MODELS
+# =====================================================
 
 class ChatMessage(BaseModel):
     role: str
@@ -105,10 +57,7 @@ class ChatMessage(BaseModel):
 class ChatRequest(BaseModel):
     scenario_id: str
     history: List[ChatMessage] = Field(default_factory=list)
-    teacher_message: str = Field(
-        min_length=1,
-        max_length=2000
-    )
+    teacher_message: str = Field(min_length=1, max_length=2000)
 
 
 class EvaluateRequest(BaseModel):
@@ -116,12 +65,123 @@ class EvaluateRequest(BaseModel):
     history: List[ChatMessage]
 
 
-# =========================
-# СЦЕНАРИИ
-# =========================
+# =====================================================
+# GEMINI CLIENT
+# =====================================================
+
+def get_client():
+    global _client
+
+    if not API_KEY:
+        raise HTTPException(
+            status_code=503,
+            detail="GEMINI_API_KEY не настроен на сервере."
+        )
+
+    if _client is None:
+        _client = genai.Client(
+            api_key=API_KEY,
+            http_options=types.HttpOptions(
+                timeout=90000,
+                retry_options=types.HttpRetryOptions(
+                    initial_delay=1.0,
+                    attempts=3,
+                    max_delay=8.0,
+                    http_status_codes=[
+                        408, 429, 500, 502, 503, 504, 529
+                    ]
+                )
+            )
+        )
+
+    return _client
+
+
+def is_temporary_error(exc):
+    message = str(exc).lower()
+
+    code = getattr(exc, "code", None)
+    if code is None:
+        code = getattr(exc, "status_code", None)
+
+    if code in (408, 429, 500, 502, 503, 504, 529):
+        return True
+
+    temporary_markers = [
+        "503",
+        "429",
+        "500",
+        "502",
+        "504",
+        "529",
+        "unavailable",
+        "overloaded",
+        "high demand",
+        "resource_exhausted",
+        "timeout",
+        "timed out",
+        "connection reset"
+    ]
+
+    return any(marker in message for marker in temporary_markers)
+
+
+def call_model(prompt: str, task="chat") -> str:
+    client = get_client()
+
+    models = list(dict.fromkeys([MODEL] + FALLBACK_MODELS))
+    errors = []
+
+    if task == "evaluate":
+        generation_config = types.GenerateContentConfig(
+            temperature=0.2,
+            max_output_tokens=1800,
+            response_mime_type="application/json"
+        )
+    else:
+        generation_config = types.GenerateContentConfig(
+            temperature=0.7,
+            max_output_tokens=250
+        )
+
+    for model_name in models:
+        try:
+            response = client.models.generate_content(
+                model=model_name,
+                contents=prompt,
+                config=generation_config
+            )
+
+            answer = (response.text or "").strip()
+
+            if answer:
+                return answer
+
+            errors.append(f"{model_name}: пустой ответ")
+
+        except Exception as exc:
+            errors.append(f"{model_name}: {str(exc)[:200]}")
+
+            if not is_temporary_error(exc):
+                break
+
+    error_details = " | ".join(errors)
+
+    raise HTTPException(
+        status_code=503,
+        detail=(
+            "ИИ временно недоступен. "
+            "Попробуйте отправить запрос ещё раз. "
+            f"Подробности: {error_details[:500]}"
+        )
+    )
+
+
+# =====================================================
+# SCENARIOS
+# =====================================================
 
 def scenario_by_id(scenario_id):
-
     for scenario in SCENARIOS:
         if scenario["id"] == scenario_id:
             return scenario
@@ -132,102 +192,13 @@ def scenario_by_id(scenario_id):
     )
 
 
-# =========================
-# ОБРАЩЕНИЕ К GEMINI
-# =========================
-
-def call_model(
-    prompt: str,
-    client,
-    max_tokens: int = 400,
-    json_mode: bool = False
-) -> str:
-
-    if client is None:
-        raise HTTPException(
-            status_code=503,
-            detail="Gemini API не настроен. Проверьте GEMINI_API_KEY в Render."
-        )
-
-    config = types.GenerateContentConfig(
-        temperature=0.5,
-        max_output_tokens=max_tokens,
-        response_mime_type=(
-            "application/json" if json_mode else "text/plain"
-        )
-    )
-
-    try:
-
-        response = client.models.generate_content(
-            model=MODEL,
-            contents=prompt,
-            config=config
-        )
-
-        answer = (response.text or "").strip()
-
-        if not answer:
-            raise HTTPException(
-                status_code=502,
-                detail="ИИ вернул пустой ответ. Попробуйте ещё раз."
-            )
-
-        return answer
-
-    except HTTPException:
-        raise
-
-    except Exception as exc:
-
-        error = str(exc)
-        error_lower = error.lower()
-
-        print(f"GEMINI ERROR: {error[:1000]}")
-
-        if "429" in error or "resource_exhausted" in error_lower:
-            raise HTTPException(
-                status_code=429,
-                detail="Превышен лимит запросов Gemini. Попробуйте позже."
-            )
-
-        if "503" in error or "unavailable" in error_lower:
-            raise HTTPException(
-                status_code=503,
-                detail="Gemini временно перегружен. Попробуйте повторить запрос."
-            )
-
-        if "504" in error or "deadline" in error_lower:
-            raise HTTPException(
-                status_code=504,
-                detail="ИИ не успел обработать запрос. Попробуйте ещё раз."
-            )
-
-        raise HTTPException(
-            status_code=502,
-            detail=f"Ошибка обращения к ИИ: {error[:300]}"
-        )
-
-
-# =========================
-# ГЛАВНАЯ СТРАНИЦА
-# =========================
-
 @app.get("/")
 def home():
+    return FileResponse(BASE_DIR / "static" / "index.html")
 
-    return FileResponse(
-        BASE_DIR / "static" / "index.html"
-    )
-
-
-# =========================
-# СПИСОК СЦЕНАРИЕВ
-# =========================
 
 @app.get("/api/scenarios")
 def scenarios():
-
     return [
         {
             "id": s["id"],
@@ -241,64 +212,49 @@ def scenarios():
     ]
 
 
-# =========================
-# ПРОВЕРКА СЕРВЕРА
-# =========================
-
 @app.get("/api/health")
-def health(request: Request):
-
-    client = request.app.state.gemini_client
-
+def health():
     return {
         "status": "ok",
         "model": MODEL,
+        "fallback_models": FALLBACK_MODELS,
         "api_key_configured": bool(API_KEY),
-        "gemini_client_ready": client is not None
+        "gemini_client_initialized": _client is not None
     }
 
 
-# =========================
-# ПЕДАГОГИЧЕСКИЙ ДИАЛОГ
-# =========================
+# =====================================================
+# STUDENT DIALOGUE
+# =====================================================
 
 @app.post("/api/chat")
-def chat(
-    request: ChatRequest,
-    http_request: Request
-):
+def chat(request: ChatRequest):
 
     scenario = scenario_by_id(request.scenario_id)
-
-    client = http_request.app.state.gemini_client
-
-    history = request.history[-MAX_HISTORY_CHAT:]
 
     transcript = "\n".join(
         (
             "Учитель: "
             if m.role == "teacher"
             else "Ученик: "
-        ) + m.content[:1500]
-        for m in history
+        ) + m.content
+        for m in request.history[-20:]
     )
 
     prompt = f"""
-Ты играешь ТОЛЬКО роль школьника в педагогической
+Ты играешь исключительно роль школьника в педагогической
 симуляции для подготовки будущих учителей.
 
-Не выходи из роли ученика.
-Не оценивай учителя.
-Не раскрывай скрытый профиль ученика.
-Не сообщай методические подсказки.
+ТВОЯ РОЛЬ:
+Ты ученик, а не методист и не преподаватель.
+Не выходи из роли, не раскрывай скрытый профиль
+и не сообщай учителю методические подсказки.
 
-СЦЕНАРИЙ:
+КОНТЕКСТ:
 Предмет: {scenario['subject']}
 Класс: {scenario['grade']}
 Тема: {scenario['topic']}
-
-Учебная задача:
-{scenario['task']}
+Учебная задача: {scenario['task']}
 
 Скрытый профиль ученика:
 {scenario['student_profile']}
@@ -306,19 +262,19 @@ def chat(
 Начальное затруднение:
 {scenario['difficulty']}
 
-ПРАВИЛА ПОВЕДЕНИЯ:
+ПРАВИЛА ДИАЛОГА:
 
 1. Отвечай естественно, коротко, языком ученика 12–15 лет.
-2. Учитывай историю диалога.
-3. Не соглашайся автоматически с учителем.
+2. Учитывай всю историю разговора.
+3. Не соглашайся автоматически со всем, что говорит учитель.
 4. Не выдавай правильный ответ сразу.
 5. Если объяснение непонятно, попроси объяснить иначе.
-6. Если учитель задаёт наводящий вопрос, попробуй рассуждать.
-7. Иногда допускай ошибки, соответствующие уровню ученика.
-8. Если учитель сообщает готовый ответ, не изображай
-   глубокое понимание без проверки.
-9. Не придумывай факты, отсутствующие в задании.
-10. Сохраняй естественную индивидуальность ученика.
+6. Если учитель помогает рассуждать, постепенно пробуй
+   самостоятельно находить ответ.
+7. Иногда допускай естественные ошибки и сомнения.
+8. Если учитель грубит, реагируй соответственно ситуации.
+9. Не повторяй одинаковые конструкции в каждом ответе.
+10. Не придумывай факты, отсутствующие в задании.
 
 ИСТОРИЯ ДИАЛОГА:
 {transcript}
@@ -326,98 +282,107 @@ def chat(
 НОВАЯ РЕПЛИКА УЧИТЕЛЯ:
 {request.teacher_message}
 
-Ответь одной короткой репликой от лица ученика.
+Ответь одной естественной репликой от лица ученика.
 Не добавляй заголовки и пояснения.
 """
 
-    answer = call_model(
-        prompt=prompt,
-        client=client,
-        max_tokens=250
-    )
+    answer = call_model(prompt, task="chat")
 
     return {
         "student_message": answer
     }
 
 
-# =========================
-# АНАЛИЗ ПЕДАГОГИЧЕСКОГО ДИАЛОГА
-# =========================
+# =====================================================
+# DIALOGUE EVALUATION
+# =====================================================
 
 @app.post("/api/evaluate")
-def evaluate(
-    request: EvaluateRequest,
-    http_request: Request
-):
+def evaluate(request: EvaluateRequest):
 
     scenario = scenario_by_id(request.scenario_id)
-
-    client = http_request.app.state.gemini_client
-
-    if len(request.history) < 2:
-        raise HTTPException(
-            status_code=400,
-            detail="Для анализа необходимо провести хотя бы один обмен репликами."
-        )
-
-    history = request.history[-MAX_HISTORY_EVALUATE:]
 
     transcript = "\n".join(
         (
             "Будущий учитель: "
             if m.role == "teacher"
             else "Виртуальный ученик: "
-        ) + m.content[:1500]
-        for m in history
+        ) + m.content
+        for m in request.history[-40:]
     )
 
+    if not transcript.strip():
+        raise HTTPException(
+            status_code=400,
+            detail="Диалог пуст. Сначала проведите тренировку."
+        )
+
     prompt = f"""
-Ты — методист-эксперт, оценивающий тренировочный
-диалог будущего учителя русского языка и литературы.
+Ты — опытный методист и эксперт по педагогической риторике.
 
-ОЦЕНИВАЙ:
-- педагогическую функцию реплик;
-- умение выявлять затруднения;
-- качество обратной связи;
-- динамику оказания помощи;
-- самостоятельность ученика.
-
-Не оценивай совпадение с эталонными фразами.
+Твоя задача — профессионально проанализировать диалог
+будущего учителя с виртуальным учеником.
 
 КОНТЕКСТ:
 Предмет: {scenario['subject']}
 Класс: {scenario['grade']}
 Тема: {scenario['topic']}
+Учебная задача: {scenario['task']}
 
-Учебная задача:
-{scenario['task']}
+ТЕОРЕТИЧЕСКАЯ ОСНОВА:
 
-Теоретическая основа:
-Помощь должна соответствовать выявленному затруднению,
-поддерживать активность ученика и постепенно сокращаться.
+Эффективная педагогическая помощь должна:
+- соответствовать реальному затруднению ученика;
+- учитывать его уровень понимания;
+- поддерживать самостоятельное мышление;
+- использовать понятную и корректную речь;
+- постепенно сокращаться по мере освоения материала;
+- завершаться проверкой понимания.
 
 ДИАЛОГ:
 {transcript}
 
-ОЦЕНИ ДИАЛОГ ПО ПЯТИ КРИТЕРИЯМ.
+ЗАДАНИЕ:
+
+Оцени действия учителя по пяти критериям.
+
 Каждый критерий оценивается от 0 до 20 баллов.
 
 1. Диагностика затруднения.
+Определил ли учитель, что именно ученик не понимает?
+Задавал ли уточняющие вопросы?
+
 2. Коммуникативная корректность и ясность речи.
+Насколько понятно, уважительно и грамотно общался учитель?
+Учитывай грубость, давление, неуместные выражения.
+
 3. Адекватность и дозирование помощи.
+Соответствовала ли помощь затруднению?
+Не давал ли учитель готовый ответ слишком рано?
+
 4. Стимулирование самостоятельного рассуждения.
+Побуждал ли учитель ученика думать, анализировать,
+сравнивать и самостоятельно находить решение?
+
 5. Проверка понимания и рефлексия.
+Проверил ли учитель, действительно ли ученик понял материал?
+Предложил ли самостоятельно объяснить или применить знание?
 
-ВАЖНЫЕ ПРАВИЛА:
+ПРАВИЛА ОЦЕНИВАНИЯ:
+
 - Не завышай оценки.
-- Обосновывай каждую оценку конкретными репликами.
-- Не приписывай учителю действия, которых он не совершал.
-- Если диалог короткий, учитывай ограниченность материала.
-- Не считай грубость допустимой педагогической стратегией.
-- Проверяй, действительно ли ученик понял материал.
+- Не оценивай только количество реплик.
+- Анализируй содержание каждой реплики учителя.
+- Учитывай реакцию виртуального ученика.
+- Не путай активность учителя с эффективностью его помощи.
+- Если учитель оскорбляет ученика, снижай оценку
+  коммуникативной корректности.
+- Если диалог короткий, укажи ограничения оценки.
+- Комментарии должны содержать конкретные примеры
+  из диалога.
+- Не придумывай действий, которых не было.
 
-ВЕРНИ ТОЛЬКО JSON СЛЕДУЮЩЕЙ СТРУКТУРЫ:
+ВЕРНИ ТОЛЬКО JSON СТРОГО СЛЕДУЮЩЕЙ СТРУКТУРЫ:
 
 {{
   "scores": [
@@ -425,78 +390,72 @@ def evaluate(
       "criterion": "Диагностика затруднения",
       "score": 0,
       "max": 20,
-      "comment": "..."
+      "comment": "Конкретный анализ"
     }},
     {{
       "criterion": "Коммуникативная корректность",
       "score": 0,
       "max": 20,
-      "comment": "..."
+      "comment": "Конкретный анализ"
     }},
     {{
       "criterion": "Адекватность помощи",
       "score": 0,
       "max": 20,
-      "comment": "..."
+      "comment": "Конкретный анализ"
     }},
     {{
       "criterion": "Самостоятельность ученика",
       "score": 0,
       "max": 20,
-      "comment": "..."
+      "comment": "Конкретный анализ"
     }},
     {{
       "criterion": "Проверка понимания и рефлексия",
       "score": 0,
       "max": 20,
-      "comment": "..."
+      "comment": "Конкретный анализ"
     }}
   ],
   "total": 0,
-  "strengths": ["..."],
-  "improvements": ["..."],
-  "next_step": "..."
+  "strengths": [
+    "Сильная сторона"
+  ],
+  "improvements": [
+    "Что необходимо улучшить"
+  ],
+  "next_step": "Конкретная рекомендация"
 }}
-
-Сумма баллов должна соответствовать сумме пяти критериев.
 """
 
-    raw = call_model(
-        prompt=prompt,
-        client=client,
-        max_tokens=1200,
-        json_mode=True
-    )
+    raw = call_model(prompt, task="evaluate")
 
     try:
+        cleaned = re.sub(
+            r"^```(?:json)?\s*|\s*```$",
+            "",
+            raw.strip(),
+            flags=re.IGNORECASE
+        )
 
-        cleaned = raw.strip()
+        start = cleaned.find("{")
 
-        if cleaned.startswith("```"):
-            cleaned = cleaned.replace("```json", "")
-            cleaned = cleaned.replace("```", "")
-            cleaned = cleaned.strip()
+        if start == -1:
+            raise ValueError("JSON не найден")
 
-        data = json.loads(cleaned)
+        data, _ = json.JSONDecoder().raw_decode(cleaned[start:])
 
-        if not isinstance(data.get("scores"), list):
-            raise ValueError("Некорректная структура оценок")
+        scores = data.get("scores", [])
 
-        if len(data["scores"]) != 5:
-            raise ValueError("Ожидалось пять критериев")
+        if len(scores) != 5:
+            raise ValueError("Неверное количество критериев")
 
         total = 0
 
-        for item in data["scores"]:
-
-            score = int(item["score"])
-
-            if not 0 <= score <= 20:
-                raise ValueError("Недопустимая оценка")
-
+        for item in scores:
+            score = max(0, min(20, int(item["score"])))
             item["score"] = score
             item["max"] = 20
-
             total += score
 
         data["total"] = total
@@ -504,11 +463,11 @@ def evaluate(
         return data
 
     except Exception as exc:
-
-        print(f"EVALUATION JSON ERROR: {exc}")
-        print(f"RAW RESPONSE: {raw[:1500]}")
-
         raise HTTPException(
             status_code=502,
-            detail="Не удалось корректно обработать анализ. Повторите оценивание."
+            detail=(
+                "Не удалось обработать результат оценки. "
+                "Попробуйте повторить анализ. "
+                f"Причина: {str(exc)[:200]}"
+            )
         )
